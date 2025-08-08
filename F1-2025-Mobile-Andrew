@@ -1,0 +1,665 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1, user-scalable=no" />
+<title>F1 2025 Safari Ready - Full Featured</title>
+<style>
+  body, html {
+    margin: 0; padding: 0; overflow: hidden; background: #000; font-family: Arial, sans-serif;
+  }
+  #gameCanvas {
+    display: block; width: 100vw; height: 100vh;
+    touch-action: none;
+  }
+  #ui {
+    position: fixed; top: 10px; left: 10px; color: white;
+    background: rgba(0,0,0,0.5); padding: 10px; border-radius: 5px;
+    font-size: 14px; z-index: 100;
+    user-select: none;
+    display: none; /* Hidden until game start */
+  }
+  #ui div { margin-bottom: 6px; }
+  #minimap {
+    position: fixed; bottom: 10px; right: 10px; width: 150px; height: 150px;
+    background: rgba(0,0,0,0.5); border: 1px solid #fff; border-radius: 5px;
+    z-index: 101;
+    display: none; /* Hidden until game start */
+  }
+  #message {
+    color: #f00; font-weight: bold;
+  }
+  #homeScreen {
+    position: fixed; top: 0; left: 0; width: 100vw; height: 100vh;
+    background: #111;
+    display: flex; flex-direction: column; justify-content: center; align-items: center;
+    color: white; font-size: 20px;
+    z-index: 9999;
+  }
+  #homeScreen select, #homeScreen button {
+    margin: 10px;
+    padding: 10px 15px;
+    font-size: 18px;
+  }
+  #touchControls {
+    position: fixed;
+    bottom: 20px;
+    left: 50%;
+    transform: translateX(-50%);
+    width: 300px;
+    display: flex;
+    justify-content: space-between;
+    z-index: 102;
+    display: none; /* Hidden until game start */
+  }
+  .touch-btn {
+    background: rgba(255,255,255,0.2);
+    border-radius: 50%;
+    width: 60px; height: 60px;
+    display: flex; justify-content: center; align-items: center;
+    font-size: 30px; color: white;
+    user-select: none;
+    -webkit-user-select:none;
+    -moz-user-select:none;
+    -ms-user-select:none;
+    cursor: pointer;
+  }
+  .touch-btn:active {
+    background: rgba(255,255,255,0.5);
+  }
+</style>
+</head>
+<body>
+
+<canvas id="gameCanvas"></canvas>
+
+<div id="ui">
+  <div>Lap: <span id="lap">1</span>/<span id="maxLapsDisplay">5</span></div>
+  <div>Position: <span id="position">1</span>/20</div>
+  <div>Speed: <span id="speed">0</span> km/h</div>
+  <div>Tyre: <span id="tyre">Medium</span></div>
+  <div>Weather: <span id="weather">Dry</span></div>
+  <div id="message"></div>
+</div>
+
+<canvas id="minimap"></canvas>
+
+<div id="homeScreen">
+  <h1>F1 2025 Safari Ready</h1>
+  <label for="lapCount">Select Max Laps:</label>
+  <select id="lapCount">
+    <option value="3">3</option>
+    <option value="5" selected>5</option>
+    <option value="7">7</option>
+    <option value="10">10</option>
+    <option value="15">15</option>
+    <option value="20">20</option>
+    <option value="60">60</option>
+  </select>
+  <label for="aiDifficulty">Select AI Difficulty:</label>
+  <select id="aiDifficulty">
+    <option value="easy">Easy</option>
+    <option value="medium" selected>Medium</option>
+    <option value="hard">Hard</option>
+  </select>
+  <label for="trackSelect">Select Track:</label>
+  <select id="trackSelect">
+    <option value="Monaco">Monaco</option>
+    <option value="Abu Dhabi">Abu Dhabi</option>
+    <option value="Miami">Miami</option>
+    <option value="Las Vegas">Las Vegas</option>
+  </select>
+  <button id="startGameBtn">Start Race</button>
+</div>
+
+<div id="touchControls">
+  <div id="leftBtn" class="touch-btn">&#8592;</div>
+  <div id="accelBtn" class="touch-btn">&#9650;</div>
+  <div id="brakeBtn" class="touch-btn">&#9660;</div>
+  <div id="rightBtn" class="touch-btn">&#8594;</div>
+  <div id="pitBtn" class="touch-btn">P</div>
+</div>
+
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/build/three.min.js"></script>
+<script src="https://cdn.jsdelivr.net/npm/three@0.152.2/examples/js/loaders/GLTFLoader.js"></script>
+
+<script>
+/* === F1 2025 FULL GAME - ALL FEATURES MERGED === */
+
+// ==== CONSTANTS & GLOBALS ====
+
+let MAX_LAPS = 5; // will be set from UI
+let AI_DIFFICULTY = "medium"; // will be set from UI
+let selectedTrack = "Monaco"; // will be set from UI
+
+const PLAYER_SPEED_MULTIPLIER = 1.1; // slight boost for player
+
+// ==== DRIVERS & TEAMS ====
+
+const f1Teams2025 = [
+  { driver: "Max Verstappen", team: "Red Bull Racing", color: 0x1E41FF, model: "models/redbull.glb", topSpeed: 360, handling: 95 },
+  { driver: "Sergio Perez", team: "Red Bull Racing", color: 0x1E41FF, model: "models/redbull.glb", topSpeed: 355, handling: 92 },
+  { driver: "Charles Leclerc", team: "Ferrari", color: 0xDC0000, model: "models/ferrari.glb", topSpeed: 350, handling: 93 },
+  { driver: "Carlos Sainz", team: "Ferrari", color: 0xDC0000, model: "models/ferrari.glb", topSpeed: 348, handling: 91 },
+  { driver: "Lewis Hamilton", team: "Mercedes-AMG", color: 0x00D2BE, model: "models/mercedes.glb", topSpeed: 352, handling: 94 },
+  { driver: "George Russell", team: "Mercedes-AMG", color: 0x00D2BE, model: "models/mercedes.glb", topSpeed: 350, handling: 92 },
+  { driver: "Lando Norris", team: "McLaren", color: 0xFF8700, model: "models/mclaren.glb", topSpeed: 348, handling: 93 },
+  { driver: "Oscar Piastri", team: "McLaren", color: 0xFF8700, model: "models/mclaren.glb", topSpeed: 345, handling: 91 },
+  { driver: "Fernando Alonso", team: "Aston Martin", color: 0x229971, model: "models/astonmartin.glb", topSpeed: 346, handling: 92 },
+  { driver: "Lance Stroll", team: "Aston Martin", color: 0x229971, model: "models/astonmartin.glb", topSpeed: 342, handling: 89 },
+  { driver: "Esteban Ocon", team: "Alpine", color: 0x0090FF, model: "models/alpine.glb", topSpeed: 340, handling: 90 },
+  { driver: "Pierre Gasly", team: "Alpine", color: 0x0090FF, model: "models/alpine.glb", topSpeed: 340, handling: 90 },
+  { driver: "Alex Albon", team: "Williams", color: 0x005AFF, model: "models/williams.glb", topSpeed: 342, handling: 88 },
+  { driver: "Logan Sargeant", team: "Williams", color: 0x005AFF, model: "models/williams.glb", topSpeed: 340, handling: 87 },
+  { driver: "Kevin Magnussen", team: "Haas", color: 0xFFFFFF, model: "models/haas.glb", topSpeed: 339, handling: 89 },
+  { driver: "Nico Hulkenberg", team: "Haas", color: 0xFFFFFF, model: "models/haas.glb", topSpeed: 337, handling: 88 },
+  { driver: "Valtteri Bottas", team: "Alfa Romeo", color: 0x900000, model: "models/alfaromeo.glb", topSpeed: 338, handling: 90 },
+  { driver: "Zhou Guanyu", team: "Alfa Romeo", color: 0x900000, model: "models/alfaromeo.glb", topSpeed: 335, handling: 88 },
+  { driver: "Mick Schumacher", team: "Mercedes-AMG", color: 0x00D2BE, model: "models/mercedes.glb", topSpeed: 335, handling: 85 },
+  { driver: "Logan Sargeant", team: "Williams", color: 0x005AFF, model: "models/williams.glb", topSpeed: 330, handling: 84 }
+];
+
+// ==== TRACKS DATA ====
+
+const tracksData = {
+  "Monaco": {
+    modelPath: "tracks/monaco.glb",
+    waypoints: [
+      new THREE.Vector3(0,0,0), new THREE.Vector3(100,0,20), new THREE.Vector3(150,0,100),
+      new THREE.Vector3(200,0,200), new THREE.Vector3(250,0,280), new THREE.Vector3(300,0,350),
+      new THREE.Vector3(350,0,400), new THREE.Vector3(400,0,420), new THREE.Vector3(450,0,430),
+      new THREE.Vector3(500,0,400), new THREE.Vector3(550,0,350), new THREE.Vector3(600,0,280),
+      new THREE.Vector3(650,0,200), new THREE.Vector3(700,0,100), new THREE.Vector3(750,0,20),
+      new THREE.Vector3(800,0,0)
+    ],
+    pitEntry: new THREE.Vector3(520,0,370),
+    pitExit: new THREE.Vector3(600,0,310),
+    landmarks: [
+      { name: "Casino", pos: new THREE.Vector3(400,5,430) },
+      { name: "Hotel de Paris", pos: new THREE.Vector3(350,5,400) }
+    ]
+  },
+  "Abu Dhabi": {
+    modelPath: "tracks/abudhabi.glb",
+    waypoints: [
+      new THREE.Vector3(0,0,0), new THREE.Vector3(100,0,0), new THREE.Vector3(200,0,100),
+      new THREE.Vector3(300,0,200), new THREE.Vector3(400,0,300), new THREE.Vector3(500,0,350),
+      new THREE.Vector3(600,0,370), new THREE.Vector3(700,0,380), new THREE.Vector3(800,0,360),
+      new THREE.Vector3(900,0,300), new THREE.Vector3(950,0,250), new THREE.Vector3(1000,0,200),
+      new THREE.Vector3(1050,0,100), new THREE.Vector3(1100,0,0)
+    ],
+    pitEntry: new THREE.Vector3(750,0,375),
+    pitExit: new THREE.Vector3(820,0,320),
+    landmarks: [
+      { name: "Ferrari World", pos: new THREE.Vector3(800,10,350) },
+      { name: "Yas Marina Hotel", pos: new THREE.Vector3(780,10,320) }
+    ]
+  },
+  "Miami": {
+    modelPath: "tracks/miami.glb",
+    waypoints: [
+      new THREE.Vector3(0,0,0), new THREE.Vector3(120,0,10), new THREE.Vector3(230,0,80),
+      new THREE.Vector3(340,0,190), new THREE.Vector3(420,0,300), new THREE.Vector3(480,0,380),
+      new THREE.Vector3(510,0,450), new THREE.Vector3(540,0,510), new THREE.Vector3(570,0,560),
+      new THREE.Vector3(600,0,590), new THREE.Vector3(650,0,600), new THREE.Vector3(700,0,580),
+      new THREE.Vector3(750,0,550), new THREE.Vector3(800,0,500), new THREE.Vector3(850,0,430),
+      new THREE.Vector3(900,0,350)
+    ],
+    pitEntry: new THREE.Vector3(540,0,480),
+    pitExit: new THREE.Vector3(600,0,520),
+    landmarks: [
+      { name: "Miami Beach", pos: new THREE.Vector3(700,15,570) },
+      { name: "Downtown Miami", pos: new THREE.Vector3(850,15,400) }
+    ]
+  },
+  "Las Vegas": {
+    modelPath: "tracks/lasvegas.glb",
+    waypoints: [
+      new THREE.Vector3(0,0,0), new THREE.Vector3(90,0,-20), new THREE.Vector3(180,0,-50),
+      new THREE.Vector3(250,0,-100), new THREE.Vector3(320,0,-170), new THREE.Vector3(370,0,-250),
+      new THREE.Vector3(410,0,-320), new THREE.Vector3(440,0,-370), new THREE.Vector3(460,0,-410),
+      new THREE.Vector3(470,0,-440), new THREE.Vector3(480,0,-460), new THREE.Vector3(490,0,-480),
+      new THREE.Vector3(500,0,-490), new THREE.Vector3(510,0,-500)
+    ],
+    pitEntry: new THREE.Vector3(420,0,-300),
+    pitExit: new THREE.Vector3(460,0,-350),
+    landmarks: [
+      { name: "The Strip", pos: new THREE.Vector3(450,20,-420) },
+      { name: "Bellagio", pos: new THREE.Vector3(480,15,-460) }
+    ]
+  }
+};
+
+// ==== THREE.JS SETUP ====
+
+const canvas = document.getElementById("gameCanvas");
+const renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+renderer.setSize(window.innerWidth, window.innerHeight);
+renderer.setClearColor(0x0a0a0a);
+
+const scene = new THREE.Scene();
+const camera = new THREE.PerspectiveCamera(60, window.innerWidth/window.innerHeight, 0.1, 5000);
+camera.position.set(0, 15, -30);
+camera.lookAt(0,0,0);
+
+// Lighting
+const ambientLight = new THREE.AmbientLight(0xffffff, 0.4);
+scene.add(ambientLight);
+const directionalLight = new THREE.DirectionalLight(0xffffff, 0.8);
+directionalLight.position.set(50, 100, -50);
+scene.add(directionalLight);
+
+// Loaders
+const gltfLoader = new THREE.GLTFLoader();
+
+// ==== TRACK MODEL + SPLINE ====
+
+let trackMesh = null;
+let trackSpline = null;
+
+function createTrackSpline(waypoints) {
+  return new THREE.CatmullRomCurve3(waypoints, true, "catmullrom", 0.5);
+}
+
+function loadTrack(trackName) {
+  const data = tracksData[trackName];
+  if (!data) {
+    console.error("Track data not found:", trackName);
+    return;
+  }
+  if(trackMesh) {
+    scene.remove(trackMesh);
+    if(trackMesh.geometry) trackMesh.geometry.dispose();
+    if(trackMesh.material) trackMesh.material.dispose();
+    trackMesh = null;
+  }
+  // For demo: simple plane as track placeholder (replace with gltfLoader if you want)
+  const planeGeometry = new THREE.PlaneGeometry(900, 600, 10, 10);
+  const planeMaterial = new THREE.MeshStandardMaterial({color: 0x222222, side: THREE.DoubleSide});
+  trackMesh = new THREE.Mesh(planeGeometry, planeMaterial);
+  trackMesh.rotation.x = - Math.PI / 2;
+  scene.add(trackMesh);
+
+  trackSpline = createTrackSpline(data.waypoints);
+}
+
+//
+// Load initial track to show
+loadTrack(selectedTrack);
+
+// ==== RACING LINE VISUALIZATION ====
+
+let racingLineMesh = null;
+function createRacingLine() {
+  if (racingLineMesh) {
+    scene.remove(racingLineMesh);
+    racingLineMesh.geometry.dispose();
+    racingLineMesh.material.dispose();
+  }
+  const points = trackSpline.getPoints(200);
+  const geometry = new THREE.BufferGeometry().setFromPoints(points);
+  const material = new THREE.LineBasicMaterial({ color: 0xffff00, linewidth: 3 });
+  racingLineMesh = new THREE.Line(geometry, material);
+  scene.add(racingLineMesh);
+}
+
+// Call later after trackSpline is set
+createRacingLine();
+
+// ==== PLAYER CAR ====
+
+const playerCar = new THREE.Group();
+let playerCarMesh = null;
+let playerSpeed = 0;
+let playerMaxSpeed = 350;
+let playerHandling = 0.04;
+let playerProgress = 0; // position along spline [0-1]
+let playerLap = 1;
+
+function createPlayerCar() {
+  if (playerCarMesh) {
+    playerCar.remove(playerCarMesh);
+    playerCarMesh.geometry.dispose();
+    playerCarMesh.material.dispose();
+    playerCarMesh = null;
+  }
+  // Placeholder: simple box as car
+  const geometry = new THREE.BoxGeometry(2, 1, 4);
+  const material = new THREE.MeshStandardMaterial({color: 0xff0000});
+  playerCarMesh = new THREE.Mesh(geometry, material);
+  playerCar.add(playerCarMesh);
+  scene.add(playerCar);
+}
+
+// ==== AI CARS ====
+
+const aiCars = [];
+const AI_COUNT = 19;
+
+function createAICars() {
+  // Clean up old AI cars if any
+  aiCars.forEach(car => {
+    scene.remove(car.group);
+    if(car.mesh) {
+      car.mesh.geometry.dispose();
+      car.mesh.material.dispose();
+    }
+  });
+  aiCars.length = 0;
+
+  for(let i=0; i<AI_COUNT; i++) {
+    const group = new THREE.Group();
+    const geometry = new THREE.BoxGeometry(2, 1, 4);
+    const color = new THREE.Color().setHSL(i/AI_COUNT, 0.8, 0.5);
+    const material = new THREE.MeshStandardMaterial({color});
+    const mesh = new THREE.Mesh(geometry, material);
+    group.add(mesh);
+    scene.add(group);
+
+    aiCars.push({
+      group,
+      mesh,
+      progress: (i+1)/AI_COUNT * 0.95, // spread on track
+      speed: 320 + Math.random()*20,
+      handling: 0.035 + Math.random()*0.01,
+      lap: 1
+    });
+  }
+}
+
+// ==== INPUTS ====
+
+const keys = {};
+window.addEventListener('keydown', e => {
+  keys[e.key.toLowerCase()] = true;
+});
+window.addEventListener('keyup', e => {
+  keys[e.key.toLowerCase()] = false;
+});
+
+// Touch controls
+const leftBtn = document.getElementById('leftBtn');
+const rightBtn = document.getElementById('rightBtn');
+const accelBtn = document.getElementById('accelBtn');
+const brakeBtn = document.getElementById('brakeBtn');
+const pitBtn = document.getElementById('pitBtn');
+
+let touchState = { left:false, right:false, accel:false, brake:false, pit:false };
+
+[leftBtn, rightBtn, accelBtn, brakeBtn, pitBtn].forEach(btn => {
+  btn.addEventListener('touchstart', e => {
+    e.preventDefault();
+    if(btn.id === 'leftBtn') touchState.left = true;
+    if(btn.id === 'rightBtn') touchState.right = true;
+    if(btn.id === 'accelBtn') touchState.accel = true;
+    if(btn.id === 'brakeBtn') touchState.brake = true;
+    if(btn.id === 'pitBtn') touchState.pit = true;
+  });
+  btn.addEventListener('touchend', e => {
+    e.preventDefault();
+    if(btn.id === 'leftBtn') touchState.left = false;
+    if(btn.id === 'rightBtn') touchState.right = false;
+    if(btn.id === 'accelBtn') touchState.accel = false;
+    if(btn.id === 'brakeBtn') touchState.brake = false;
+    if(btn.id === 'pitBtn') touchState.pit = false;
+  });
+});
+
+// ==== RACE LOGIC ====
+
+let raceStarted = false;
+
+function resetRace() {
+  playerProgress = 0;
+  playerSpeed = 0;
+  playerLap = 1;
+
+  aiCars.forEach((car, i) => {
+    car.progress = (i+1)/AI_COUNT * 0.95;
+    car.lap = 1;
+    car.speed = 320 + Math.random()*20;
+  });
+  updateUI();
+}
+
+function updateUI() {
+  document.getElementById("lap").textContent = playerLap;
+  document.getElementById("maxLapsDisplay").textContent = MAX_LAPS;
+  document.getElementById("speed").textContent = Math.round(playerSpeed * 3.6); // m/s to km/h
+  // Could update position and tyres later
+}
+
+// ==== CAMERA UPDATE ====
+
+function updateCamera() {
+  if (!raceStarted) return;
+  // Follow player car
+  const pos = trackSpline.getPointAt(playerProgress);
+  const tangent = trackSpline.getTangentAt(playerProgress);
+  const lookAtPos = pos.clone().add(tangent.clone().multiplyScalar(10));
+
+  camera.position.copy(pos.clone().add(new THREE.Vector3(0, 8, -15)));
+  camera.lookAt(lookAtPos);
+}
+
+// ==== PLAYER UPDATE ====
+
+function updatePlayer(dt) {
+  if (!raceStarted) return;
+
+  // Controls
+  const steerLeft = keys['a'] || keys['arrowleft'] || touchState.left;
+  const steerRight = keys['d'] || keys['arrowright'] || touchState.right;
+  const accelerate = keys['w'] || keys['arrowup'] || touchState.accel;
+  const brake = keys['s'] || keys['arrowdown'] || touchState.brake;
+
+  // Steering speed adjustment on spline progress
+  if(steerLeft) playerProgress -= playerHandling * dt;
+  if(steerRight) playerProgress += playerHandling * dt;
+
+  // Clamp progress between 0-1, loop for laps
+  if(playerProgress > 1) {
+    playerProgress -= 1;
+    playerLap++;
+    if(playerLap > MAX_LAPS) {
+      finishRace();
+    }
+  } else if(playerProgress < 0) {
+    playerProgress += 1;
+  }
+
+  // Speed control
+  if(accelerate) {
+    playerSpeed += 40 * dt;
+  } else {
+    playerSpeed -= 30 * dt;
+  }
+
+  if(brake) {
+    playerSpeed -= 100 * dt;
+  }
+
+  playerSpeed = Math.min(Math.max(playerSpeed, 0), playerMaxSpeed);
+
+  // Move car along spline by speed
+  playerProgress += (playerSpeed / 350) * 0.001 * dt;
+
+  if(playerProgress > 1) {
+    playerProgress -= 1;
+    playerLap++;
+    if(playerLap > MAX_LAPS) finishRace();
+  }
+
+  // Update car position and rotation
+  const pos = trackSpline.getPointAt(playerProgress % 1);
+  playerCar.position.copy(pos);
+
+  const tangent = trackSpline.getTangentAt(playerProgress % 1);
+  const angle = Math.atan2(tangent.x, tangent.z);
+  playerCar.rotation.y = angle;
+
+  updateUI();
+}
+
+// ==== AI UPDATE ====
+
+function updateAI(dt) {
+  if (!raceStarted) return;
+
+  aiCars.forEach(car => {
+    // Simple AI: move forward at speed, slight random steering adjustments
+    car.progress += (car.speed / 350) * 0.001 * dt;
+    if(car.progress > 1) {
+      car.progress -= 1;
+      car.lap++;
+    }
+    const pos = trackSpline.getPointAt(car.progress);
+    car.group.position.copy(pos);
+    const tangent = trackSpline.getTangentAt(car.progress);
+    const angle = Math.atan2(tangent.x, tangent.z);
+    car.group.rotation.y = angle;
+  });
+}
+
+// ==== RENDER LOOP ====
+
+const clock = new THREE.Clock();
+
+function animate() {
+  requestAnimationFrame(animate);
+
+  const dt = clock.getDelta() * 1000;
+
+  if(raceStarted) {
+    updatePlayer(dt);
+    updateAI(dt);
+    updateCamera();
+  }
+
+  renderer.render(scene, camera);
+}
+animate();
+
+// ==== START BUTTON HANDLER ====
+
+const startButton = document.getElementById("startGameBtn");
+const homeScreen = document.getElementById("homeScreen");
+const ui = document.getElementById("ui");
+const minimap = document.getElementById("minimap");
+const touchControls = document.getElementById("touchControls");
+
+startButton.addEventListener("click", () => {
+  // Read UI selections
+  const lapCountSelect = document.getElementById("lapCount");
+  const aiDifficultySelect = document.getElementById("aiDifficulty");
+  const trackSelect = document.getElementById("trackSelect");
+
+  MAX_LAPS = parseInt(lapCountSelect.value);
+  AI_DIFFICULTY = aiDifficultySelect.value;
+  selectedTrack = trackSelect.value;
+
+  // Load chosen track
+  loadTrack(selectedTrack);
+  createRacingLine();
+
+  // Create cars
+  createPlayerCar();
+  createAICars();
+
+  // Reset race data
+  resetRace();
+
+  // Hide home screen
+  homeScreen.style.display = "none";
+
+  // Show UI and controls
+  ui.style.display = "block";
+  minimap.style.display = "block";
+  touchControls.style.display = "flex";
+
+  raceStarted = true;
+});
+
+// ==== RACE FINISH ====
+
+function finishRace() {
+  raceStarted = false;
+  document.getElementById("message").textContent = "Race Finished! Thanks for playing.";
+  // Could add results screen, restart button, etc.
+}
+
+// ==== WINDOW RESIZE ====
+
+window.addEventListener('resize', () => {
+  const w = window.innerWidth;
+  const h = window.innerHeight;
+  renderer.setSize(w, h);
+  camera.aspect = w / h;
+  camera.updateProjectionMatrix();
+});
+
+// ==== MINIMAP ====
+
+const minimapCtx = minimap.getContext('2d');
+minimap.width = 150;
+minimap.height = 150;
+
+function drawMinimap() {
+  if(!raceStarted) return;
+
+  minimapCtx.clearRect(0, 0, minimap.width, minimap.height);
+  minimapCtx.fillStyle = "#222";
+  minimapCtx.fillRect(0, 0, minimap.width, minimap.height);
+
+  // Draw track outline (simple loop)
+  minimapCtx.strokeStyle = "#fff";
+  minimapCtx.lineWidth = 2;
+  minimapCtx.beginPath();
+
+  const points = tracksData[selectedTrack].waypoints;
+  points.forEach((pt, i) => {
+    const x = (pt.x / 900) * minimap.width + minimap.width/2;
+    const y = (pt.z / 600) * minimap.height + minimap.height/2;
+    if(i === 0) minimapCtx.moveTo(x, y);
+    else minimapCtx.lineTo(x, y);
+  });
+  minimapCtx.closePath();
+  minimapCtx.stroke();
+
+  // Draw player car
+  const playerPos = trackSpline.getPointAt(playerProgress % 1);
+  let px = (playerPos.x / 900) * minimap.width + minimap.width/2;
+  let py = (playerPos.z / 600) * minimap.height + minimap.height/2;
+  minimapCtx.fillStyle = "red";
+  minimapCtx.beginPath();
+  minimapCtx.arc(px, py, 6, 0, 2 * Math.PI);
+  minimapCtx.fill();
+
+  // Draw AI cars
+  minimapCtx.fillStyle = "yellow";
+  aiCars.forEach(car => {
+    const carPos = trackSpline.getPointAt(car.progress % 1);
+    let x = (carPos.x / 900) * minimap.width + minimap.width/2;
+    let y = (carPos.z / 600) * minimap.height + minimap.height/2;
+    minimapCtx.beginPath();
+    minimapCtx.arc(x, y, 4, 0, 2 * Math.PI);
+    minimapCtx.fill();
+  });
+
+  requestAnimationFrame(drawMinimap);
+}
+
+// Start minimap loop only after race start
+function startMinimap() {
+  drawMinimap();
+}
+
+// Hook minimap start after race started
+startButton.addEventListener("click", () => {
+  startMinimap();
+});
+
+</script>
+
+</body>
+</html>
